@@ -2,6 +2,16 @@
 <html lang="en" class="light">
 <head>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+  const STOCKBELL_SUPABASE_URL = 'https://dnwdergxtwbdxknavcsw.supabase.co';
+
+  const STOCKBELL_SUPABASE_KEY = 'YOUR_SUPABASE_PUBLISHABLE_KEY';
+
+  const stockbellSupabase = window.supabase.createClient(
+    STOCKBELL_SUPABASE_URL,
+    STOCKBELL_SUPABASE_KEY
+  );
+</script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#4a5cf5" />
