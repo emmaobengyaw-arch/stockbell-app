@@ -1411,7 +1411,7 @@
       copyRefBtn.addEventListener('click', () => copyText(referralLinkInput.value, 'Referral link copied!'));
       sendBugEmailBtn.addEventListener('click', () => { window.open(`mailto:stockbellapp@gmail.com?subject=${encodeURIComponent('[StockBell] ' + bugSubject.value)}&body=${encodeURIComponent(bugMessage.value)}`, '_blank'); showToast('Opening email to stockbellapp@gmail.com', 'brand'); });
       copyBugDraftBtn.addEventListener('click', () => copyText(`To: stockbellapp@gmail.com\n${bugSubject.value}\n\n${bugMessage.value}`, 'Report copied!'));
-      // In-app Admin Subscription Controls (backed by Render ADMIN_KEY)
+     // In-app Admin Subscription Controls (secured by Supabase Auth and server-side sessions)
       // ==========================================
 // STOCKBELL ADMIN SESSION AUTHENTICATION
 // ==========================================
