@@ -1412,61 +1412,223 @@
       sendBugEmailBtn.addEventListener('click', () => { window.open(`mailto:stockbellapp@gmail.com?subject=${encodeURIComponent('[StockBell] ' + bugSubject.value)}&body=${encodeURIComponent(bugMessage.value)}`, '_blank'); showToast('Opening email to stockbellapp@gmail.com', 'brand'); });
       copyBugDraftBtn.addEventListener('click', () => copyText(`To: stockbellapp@gmail.com\n${bugSubject.value}\n\n${bugMessage.value}`, 'Report copied!'));
       // In-app Admin Subscription Controls (backed by Render ADMIN_KEY)
-      let inAppAdminKeyVal = '';
-      window.loadInAppAdminUsers = async () => {
-        const errEl = document.getElementById('inAppAdminErr');
-        errEl.classList.add('hidden');
-        try {
-          const r = await fetch(`${STOCKBELL_API_URL}/api/admin/users`, { headers: { 'x-admin-key': inAppAdminKeyVal } });
-          const d = await r.json();
-          if (!r.ok) throw new Error(d.error || 'Invalid ADMIN_KEY or backend not updated yet');
-          document.getElementById('inAppAdminLockRow').classList.add('hidden');
-          document.getElementById('inAppAdminPanel').classList.remove('hidden');
-          document.getElementById('inAppAdminBadge').textContent = `Unlocked (${d.count} users)`;
-          document.getElementById('inAppAdminBadge').className = 'px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700';
-          document.getElementById('inAppAdminUsersBody').innerHTML = (d.users || []).map(u => {
-            const st = u.disabled ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">Deactivated</span>' : u.active ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">Active</span>' : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-bold">Expired</span>';
-            return `<tr>
-              <td class="px-4 py-2.5 font-semibold">${u.email}</td>
-              <td class="px-4 py-2.5 uppercase font-bold text-slate-500">${u.plan || 'none'}</td>
-              <td class="px-4 py-2.5">${st}</td>
-              <td class="px-4 py-2.5 text-slate-500">${u.expiresAt ? u.expiresAt.slice(0,10) : '—'}</td>
-              <td class="px-4 py-2.5 text-right space-x-1 whitespace-nowrap">
-                <button type="button" onclick="inAppAdminAction('add_monthly','${u.email}')" class="px-2 py-1 rounded-full bg-brand-500 text-white font-bold">+28d</button>
-                <button type="button" onclick="inAppAdminAction('add_annual','${u.email}')" class="px-2 py-1 rounded-full bg-emerald-600 text-white font-bold">+365d</button>
-                <button type="button" onclick="inAppAdminAction('${u.disabled ? 'enable' : 'disable'}','${u.email}')" class="px-2 py-1 rounded-full ${u.disabled ? 'bg-slate-800' : 'bg-rose-600'} text-white font-bold">${u.disabled ? 'Enable' : 'Off'}</button>
-              </td>
-            </tr>`;
-          }).join('') || '<tr><td colspan="5" class="px-4 py-6 text-center text-slate-400">No users recorded yet. Enter an email above to grant or manage access.</td></tr>';
-        } catch (e) {
-          errEl.textContent = e.message;
-          errEl.classList.remove('hidden');
-        }
-      };
-      window.inAppAdminAction = async (action, emailOverride) => {
-        const email = (emailOverride || document.getElementById('inAppAdminTargetEmail').value).trim();
-        if (!email) { showToast('Enter a user email first', 'amber'); return; }
-        const days = parseInt(document.getElementById('inAppAdminDays').value, 10) || 7;
-        try {
-          const r = await fetch(`${STOCKBELL_API_URL}/api/admin/subscription`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-admin-key': inAppAdminKeyVal },
-            body: JSON.stringify({ email, action, days })
-          });
-          const d = await r.json();
-          if (!r.ok) throw new Error(d.error || 'Action failed');
-          showToast(`Updated ${email}: ${action.replace('_', ' ')}`, 'emerald');
-          loadInAppAdminUsers();
-        } catch (e) {
-          showToast(e.message, 'rose');
-        }
-      };
-      document.getElementById('inAppAdminUnlockBtn').addEventListener('click', () => {
-        inAppAdminKeyVal = document.getElementById('inAppAdminKey').value.trim();
-        if (!inAppAdminKeyVal) { showToast('Enter your ADMIN_KEY', 'amber'); return; }
-        loadInAppAdminUsers();
-      });
+      // ==========================================
+// STOCKBELL ADMIN SESSION AUTHENTICATION
+// ==========================================
 
+const ADMIN_SESSION_STORAGE_KEY = 'stockbell_admin_session';
+
+let adminSessionToken = sessionStorage.getItem(ADMIN_SESSION_STORAGE_KEY) || '';
+
+function showAdminLogin() {
+  document.getElementById('inAppAdminLockRow').classList.remove('hidden');
+  document.getElementById('inAppAdminPanel').classList.add('hidden');
+  document.getElementById('inAppAdminBadge').textContent = 'Locked';
+}
+
+function showAdminPanel() {
+  document.getElementById('inAppAdminLockRow').classList.add('hidden');
+  document.getElementById('inAppAdminPanel').classList.remove('hidden');
+  document.getElementById('inAppAdminBadge').textContent = 'Admin Unlocked';
+  document.getElementById('inAppAdminBadge').className =
+    'px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700';
+}
+
+// LOAD ADMIN USERS
+window.loadInAppAdminUsers = async () => {
+  const errEl = document.getElementById('inAppAdminErr');
+  errEl.classList.add('hidden');
+
+  if (!adminSessionToken) {
+    showAdminLogin();
+    return;
+  }
+
+  try {
+    const r = await fetch(`${STOCKBELL_API_URL}/api/admin/users`, {
+      headers: { 'Authorization': `Bearer ${adminSessionToken}` }
+    });
+
+    const d = await r.json();
+
+    if (!r.ok) {
+      if (r.status === 401 || r.status === 403) {
+        sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+        adminSessionToken = '';
+        showAdminLogin();
+      }
+      throw new Error(d.error || 'Unable to load admin users.');
+    }
+
+    showAdminPanel();
+    document.getElementById('inAppAdminBadge').textContent = `Unlocked (${d.count} users)`;
+
+    document.getElementById('inAppAdminUsersBody').innerHTML =
+      (d.users || []).map(u => {
+        const st = u.disabled
+          ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">Deactivated</span>'
+          : u.active
+            ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">Active</span>'
+            : '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-bold">Expired</span>';
+
+        return `<tr>
+          <td class="px-4 py-2.5 font-semibold">${u.email}</td>
+          <td class="px-4 py-2.5 uppercase font-bold text-slate-500">${u.plan || 'none'}</td>
+          <td class="px-4 py-2.5">${st}</td>
+          <td class="px-4 py-2.5 text-slate-500">${u.expiresAt ? u.expiresAt.slice(0,10) : '—'}</td>
+          <td class="px-4 py-2.5 text-right space-x-1 whitespace-nowrap">
+            <button type="button" onclick="inAppAdminAction('add_monthly','${u.email}')" class="px-2 py-1 rounded-full bg-brand-500 text-white font-bold">+28d</button>
+            <button type="button" onclick="inAppAdminAction('add_annual','${u.email}')" class="px-2 py-1 rounded-full bg-emerald-600 text-white font-bold">+365d</button>
+            <button type="button" onclick="inAppAdminAction('${u.disabled ? 'enable' : 'disable'}','${u.email}')" class="px-2 py-1 rounded-full ${u.disabled ? 'bg-slate-800' : 'bg-rose-600'} text-white font-bold">${u.disabled ? 'Enable' : 'Off'}</button>
+          </td>
+        </tr>`;
+      }).join('') ||
+      '<tr><td colspan="5" class="px-4 py-6 text-center text-slate-400">No users recorded yet.</td></tr>';
+
+  } catch (e) {
+    errEl.textContent = e.message;
+    errEl.classList.remove('hidden');
+  }
+};
+
+
+// ADMIN LOGIN
+document.getElementById('inAppAdminLoginBtn').addEventListener('click', async () => {
+  const email = document.getElementById('inAppAdminEmail').value.trim().toLowerCase();
+  const password = document.getElementById('inAppAdminPassword').value;
+  const errEl = document.getElementById('inAppAdminErr');
+  const loginBtn = document.getElementById('inAppAdminLoginBtn');
+
+  errEl.classList.add('hidden');
+
+  if (!email || !password) {
+    errEl.textContent = 'Enter your admin email and password.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
+  loginBtn.disabled = true;
+  loginBtn.textContent = 'Signing in...';
+
+  try {
+    const { data, error } = await stockbellSupabase.auth.signInWithPassword({
+      email,
+      password
+    });
+
+    if (error) throw error;
+
+    if (!data.session?.access_token) {
+      throw new Error('Supabase did not return a login session.');
+    }
+
+    const r = await fetch(`${STOCKBELL_API_URL}/api/admin/session`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${data.session.access_token}`
+      }
+    });
+
+    const result = await r.json();
+
+    if (!r.ok) throw new Error(result.error || 'Administrator authorization failed.');
+    if (!result.sessionToken) throw new Error('The backend did not return an admin session token.');
+
+    adminSessionToken = result.sessionToken;
+    sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, adminSessionToken);
+
+    document.getElementById('inAppAdminPassword').value = '';
+    await loadInAppAdminUsers();
+
+  } catch (e) {
+    errEl.textContent = e.message || 'Admin login failed.';
+    errEl.classList.remove('hidden');
+  } finally {
+    loginBtn.disabled = false;
+    loginBtn.textContent = 'Sign In as Admin';
+  }
+});
+
+
+// ADMIN SUBSCRIPTION ACTIONS
+window.inAppAdminAction = async (action, emailOverride) => {
+  const email = (emailOverride || document.getElementById('inAppAdminTargetEmail').value).trim();
+
+  if (!email) {
+    showToast('Enter a user email first', 'amber');
+    return;
+  }
+
+  if (!adminSessionToken) {
+    showToast('Please sign in as admin again.', 'rose');
+    showAdminLogin();
+    return;
+  }
+
+  const days = parseInt(document.getElementById('inAppAdminDays').value, 10) || 7;
+
+  try {
+    const r = await fetch(`${STOCKBELL_API_URL}/api/admin/subscription`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${adminSessionToken}`
+      },
+      body: JSON.stringify({ email, action, days })
+    });
+
+    const d = await r.json();
+
+    if (!r.ok) {
+      if (r.status === 401 || r.status === 403) {
+        sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+        adminSessionToken = '';
+        showAdminLogin();
+      }
+      throw new Error(d.error || 'Action failed.');
+    }
+
+    showToast(`Updated ${email}: ${action.replace('_', ' ')}`, 'emerald');
+    await loadInAppAdminUsers();
+
+  } catch (e) {
+    showToast(e.message, 'rose');
+  }
+};
+
+
+// ADMIN LOGOUT
+document.getElementById('inAppAdminLogoutBtn').addEventListener('click', async () => {
+  try {
+    if (adminSessionToken) {
+      await fetch(`${STOCKBELL_API_URL}/api/admin/logout`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${adminSessionToken}` }
+      });
+    }
+  } catch (e) {
+    console.error('Admin logout request failed:', e);
+  }
+
+  sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+  adminSessionToken = '';
+
+  await stockbellSupabase.auth.signOut();
+
+  document.getElementById('inAppAdminUsersBody').innerHTML = '';
+  document.getElementById('inAppAdminPassword').value = '';
+
+  showAdminLogin();
+  showToast('Admin logged out.', 'emerald');
+});
+
+
+// RESTORE ADMIN SESSION WHEN THE PAGE RELOADS
+if (adminSessionToken) {
+  loadInAppAdminUsers();
+} else {
+  showAdminLogin();
+}
       // PWA Install Pop-up Banner (Android/PC Chrome one-tap + iOS Safari tip; auto-hides when already installed)
       (function setupInstallPrompt() {
         const banner = document.getElementById('installBanner');
